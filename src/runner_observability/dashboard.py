@@ -93,11 +93,11 @@ PR_CHECK_PHASE_IDS = (
     "parallel_4_tests_rerun",
     "sequential_tests_rerun",
     "merge_coverage",
+    "pr_unit",
+    "pr_integration",
 )
 
-# Only these two rebuild phases are detail-tracked per shard; `plan`, `cpp`,
-# and `reduce` stay generic job-level lifecycle with no fabricated progress.
-REBUILD_PHASE_IDS = ("rebuild_test_mapping", "unsafe_group_detect")
+REBUILD_PHASE_IDS = ("rebuild_test_mapping", "unsafe_group_detect", "rebuild_unit", "rebuild_integration")
 
 _ALL_APPROVED_STAGE_IDS = frozenset(PR_CHECK_PHASE_IDS) | frozenset(REBUILD_PHASE_IDS)
 
@@ -114,6 +114,10 @@ _PHASE_UNIT_LABELS: Mapping[str, str] = {
     "parallel_4_tests_rerun": "tests",
     "sequential_tests_rerun": "tests",
     "merge_coverage": "reports",
+    "pr_unit": "files",
+    "pr_integration": "cases",
+    "rebuild_unit": "files",
+    "rebuild_integration": "cases",
     "rebuild_test_mapping": "tests",
     "unsafe_group_detect": "folders",
 }

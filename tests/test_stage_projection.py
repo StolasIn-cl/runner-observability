@@ -157,5 +157,32 @@ class RebuildShardPhaseProjectionTests(unittest.TestCase):
         self.assertNotIn("progress", reduce_job)
 
 
+class UnifiedCiPhaseProjectionTests(unittest.TestCase):
+    def test_workflow_phase_ids_render_with_their_suite_units(self) -> None:
+        for fixture, stage_id, stage_kind, category, unit in (
+            (PR_FIXTURE, "pr_unit", "unit", "pr_check_phase", "files"),
+            (PR_FIXTURE, "pr_integration", "integration", "pr_check_phase", "cases"),
+            (REBUILD_FIXTURE, "rebuild_unit", "unit", "rebuild_phase", "files"),
+            (REBUILD_FIXTURE, "rebuild_integration", "integration", "rebuild_phase", "cases"),
+        ):
+            with self.subTest(stage_id=stage_id):
+                events = load_fixture(fixture)
+                progress = next(item for item in events if item["event_type"] == "job.progress")
+                start = next(item for item in events if item["event_type"] == "job.started" and item["job"] == progress["job"])
+                progress["progress"].update(
+                    stage_id=stage_id, stage_kind=stage_kind, state="running",
+                    determinate=True, total=10, completed=4, failed=2, pending=4,
+                    fallback_group_count=0, affected_test_count=0, attempt=1,
+                )
+                store = Store(":memory:")
+                self.addCleanup(store.close)
+                store.ingest(validate_event(start), BASE)
+                store.ingest(validate_event(progress), BASE + timedelta(seconds=1))
+                snapshot = dashboard_snapshot(store, BASE + timedelta(seconds=2))
+                phase = snapshot["runners"][0]["current_job"]["phases"][stage_id]
+                self.assertEqual((phase["category"], phase["unit_label"]), (category, unit))
+                self.assertEqual((phase["processed"], phase["total"], phase["failed"]), (6, 10, 2))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -578,6 +578,61 @@ Those timestamped facts remain issue #6's HITL evidence boundary. After
 `Configure` or `RepairPermissions`, run the token read check as the actual
 Runner account without printing the token contents.
 
+## Promeo unified CI 進度部署
+
+新版 PR Check 與 Rebuild 會送出 `pr_unit`、`pr_integration`、
+`rebuild_unit`、`rebuild_integration` 四個 schema-v1 階段。Monitor
+升級後會以檔案數與案例數顯示進度。可以先更新 Monitor，再合併 Promeo PR。
+
+### 更新這台 Monitor
+
+以系統管理員 PowerShell 操作。先依 [README Step 0](../README.md) 盤點
+服務、Python 及安裝方式。以下命令用於 `RunnerObservabilityMonitor`
+直接透過系統 Python 讀取已安裝套件的主機。若 Service 指向 managed
+release，依本 runbook 的 pinned release update 流程更新。
+
+在乾淨的 checkout 切至包含本節的完整 commit SHA。事先記下目前部署的
+commit 或保留舊 wheel，以便回復。這台 Monitor 盤點到的 Python 是
+`C:\Python315\python.exe`；執行前請確認 Windows 服務仍指向該執行檔。
+
+```powershell
+$monitorScript = '.\scripts\Install-RunnerObservabilityMonitor.ps1'
+$monitorPython = 'C:\Python315\python.exe'
+
+& $monitorScript -Action Status
+& $monitorPython -c "import runner_observability.dashboard as d; print(d.__file__)"
+& $monitorPython -m pip install --no-deps --force-reinstall .
+if ($LASTEXITCODE -ne 0) { throw 'Monitor package update failed' }
+& $monitorPython -c "from runner_observability.dashboard import REBUILD_PHASE_IDS; assert 'rebuild_integration' in REBUILD_PHASE_IDS"
+if ($LASTEXITCODE -ne 0) { throw 'Monitor package smoke test failed' }
+& $monitorScript -Action Restart
+& $monitorScript -Action Status
+curl.exe -k -fsS https://127.0.0.1:8765/api/health
+```
+
+沿用現有 service config、SQLite、TLS 與 token。若 smoke test 或服務驗證失敗，
+用同一個 Python 裝回先前的 wheel 或 revision，再重啟並檢查 health。
+
+### 驗證每台 Runner
+
+已在回報 schema-v1 的 runner 可以沿用現有套件。heartbeat 修正與進度 emitter
+由 Promeo workflow 及 checkout 更新，合併後的新 job 開始使用。
+
+1. 在每台 Runner 盤點 active release、heartbeat service、endpoint 和
+   token 檔是否存在。用該主機的信任設定連到 Monitor，並從 dashboard
+   確認該 runner 的 `last_heartbeat_at` 持續更新。
+2. 尚未納管的主機先依 [Runner 安裝步驟](../README.md) onboarding。
+   已有安裝但缺少 agent 或無法送出事件的主機，依本 runbook 的
+   pinned release update 或 troubleshooting 流程處理。
+3. Promeo PR 合併後，從一筆核准的 PR Check、一筆 Daily 或 Full Rebuild
+   的 Actions run ID 查 `/api/history?workflow_run_id=<id>`。
+   確認每個有工作的 Unit 或 Integration 階段有自己的 `job.progress`，
+   shard 的 `job_id` 互異，且各階段的 `job_id` 和 `run_attempt`
+   對得上該 job 的 start/finish。
+4. 在允許取消的測試 run 確認 Worker 退出後不再收該 job 的新 heartbeat。
+   若 GitHub 跳過收尾步驟，Monitor 依既有 heartbeat timeout 顯示 offline。
+   已經存在的舊背景程序需等原本的期限，或由 Runner 維運者確認 PID 後在該主機清理。
+
 ## Runner job telemetry outbox
 
 The Runner job telemetry agent can persist a bounded, local delivery outbox
